@@ -65,7 +65,19 @@ Step 3 currently optimizes only the first 10 clients (see `clients[:10]` in [bui
 
 ## The dashboard
 
-The Streamlit app in [dashboard/](dashboard/) reads the saved schedules and, for a selected client, shows the debts and their estimated terms, a Gantt chart of when each settlement runs, the escrow balance over time, and cumulative fees collected as a percentage of the maximum possible.
+The Streamlit app in [dashboard/](dashboard/) reads the saved schedules and, for a selected client, shows the debts and their estimated terms, a Gantt chart of when each settlement runs, the escrow balance over time, and cumulative fees collected as a percentage of the maximum possible. The screenshots below are for one synthetic client.
+
+**Debts and start dates.** Each debt's balance, estimated settlement rate and number of payments, and the month the optimizer chose to start settling it.
+
+![Client summary and a table of the client's debts with balance, estimated settlement rate, estimated number of payments and settlement start date](docs/dashboard-table.png)
+
+**Settlement timeline.** One bar per debt, spanning the months in which payments are made. Lump-sum settlements show up as short bars and multi-payment settlements as long ones, and the optimizer overlaps them as far as the escrow balance allows.
+
+![Gantt chart showing when each of the client's nine settlements starts and ends between 2020 and 2025](docs/dashboard-gantt-timeline.png)
+
+**Escrow balance and fees.** On the left, the escrow balance after each month's deposits, payments and fees. It stays at or above the dotted zero line, which is the model's central constraint, and several of the dips come close to touching it. On the right, cumulative fees collected as a percentage of the maximum possible.
+
+![Two line charts: the client's escrow balance over time, which never goes below zero, and cumulative fees collected as a percentage of gross possible fees, rising to 100%](docs/dashboard-balance-and-fees.png)
 
 ## Project layout
 
