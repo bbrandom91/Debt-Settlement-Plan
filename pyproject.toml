@@ -1,0 +1,63 @@
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "settlement_optimizer"
+version = "0.0.0"
+description = "Demo project of constructing optimized settlement schedules"
+requires-python = ">=3.12,<3.13"
+
+# Dependencies required by the core application.
+dependencies = [
+    "numpy",
+    "pandas",
+    "scipy",
+    "faker",
+    "ortools",
+    "pyarrow",  # parquet read/write for data/schedules
+    "tqdm",
+]
+
+# Optional application features
+[project.optional-dependencies]
+
+# Streamlit dashboard (dashboard/app.py)
+dashboard = [
+    "streamlit",
+    "plotly",
+]
+
+# Development and testing environments
+[dependency-groups]
+
+# Minimal testing dependencies for CI
+test = [
+    "pytest",
+]
+
+# Local development includes testing tools
+dev = [
+    { include-group = "test" },
+    "ruff",
+]
+
+# uv configuration
+[tool.uv]
+default-groups = ["dev"]
+
+# Setuptools configuration
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# Ruff configuration
+[tool.ruff.lint]
+select = ["D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+# Pytest configuration
+[tool.pytest.ini_options]
+testpaths = ["tests"]

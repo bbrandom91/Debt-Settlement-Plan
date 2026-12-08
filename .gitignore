@@ -1,0 +1,46 @@
+# --- Data (generated datasets and fitted outputs) ---
+data/
+
+# --- Virtual environments (see Makefile: DEV_ENV, CI_ENV, PROD_ENV) ---
+.venv/
+.venv-*/
+venv/
+env/
+
+# --- Python byproducts ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+build/
+dist/
+.eggs/
+
+# --- Test / lint / type-check caches ---
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# --- Jupyter ---
+.ipynb_checkpoints/
+
+# --- Environment variables / secrets ---
+.env
+.env.*
+!.env.example
+
+# --- Streamlit local secrets ---
+.streamlit/secrets.toml
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Claude Code local settings ---
+.claude/settings.local.json
