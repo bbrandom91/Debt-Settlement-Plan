@@ -44,7 +44,7 @@ FIXED_TOL = 1e-12   # max spread (max - min) for a creditor's rates to count as 
 N_GRID = 2001
 
 def load_settlement_rates() -> dict:
-    """Grabs historical settlements data from disc.
+    """Grabs historical settlements data from disk.
 
     Returns:
      A dictionary with creditor id as the keys, and an array of settlement rates as the values
@@ -56,10 +56,10 @@ def load_settlement_rates() -> dict:
     }
 
 def load_number_pays() -> dict:
-    """Grabs historical settlements data from disc.
+    """Grabs historical settlements data from disk.
 
     Returns:
-     A dictionary with creditor id as the keys, and an array of number of pays as the valuess
+     A dictionary with creditor id as the keys, and an array of number of pays as the values
     """
     historical_pay_counts = pd.read_csv(data_path)
     return {
@@ -70,8 +70,8 @@ def load_number_pays() -> dict:
 def is_fixed_rate(y: NDArray, tol: float = FIXED_TOL) -> bool:
     """True if the creditor has >= 2 observations that are all identical (within tol).
     
-    Args: 
-     y: numpy array of settlement rates for a given crditor
+    Args:
+     y: numpy array of settlement rates for a given creditor
      tol: a float indicating the tolerance level for peak-to-peak comparison for if the values are sufficiently close
 
     Returns:
@@ -89,7 +89,7 @@ def _z_grid(a: float, b:float) -> NDArray:
 
     Assuming a prior of the form log(s) ~ N(a,b), defining an integration grid around a.
 
-    Args: 
+    Args:
      a: float representing mean of a 1D gaussian
      b: float representing the variance
 
@@ -115,7 +115,24 @@ def _trapezoid_weights() -> NDArray:
     return w
 
 def _log_integrand(z, n, y_bar, S, mu, log_tau2, a, b):
-    """log of  p(y | z, mu, tau2) * p(z | a, b)  with the creditor mean integrated out (n >= 1)."""
+    """Log of p(y | z, mu, tau2) * p(z | a, b), with the creditor mean mu_c integrated out (n >= 1).
+
+    Depends on y only through its sample size, mean, and sum of squared deviations. Evaluated
+    elementwise over z, so it can be called on the whole integration grid at once.
+
+    Args:
+     z: float or array of values of log(sigma_c) at which to evaluate the integrand
+     n: number of observations for the creditor (must be >= 1)
+     y_bar: sample mean of the creditor's observations
+     S: sum of squared deviations of the observations about y_bar
+     mu: population mean of the creditor means
+     log_tau2: log of tau2, the population variance of the creditor means
+     a: mean of the normal prior on z = log(sigma_c)
+     b: variance of the normal prior on z = log(sigma_c)
+
+    Returns:
+     Log integrand value(s), with the same shape as z
+    """
     log_s2 = 2 * z                                       # log(sigma^2)
     log_denom = np.logaddexp(log_s2, np.log(n) + log_tau2)   # log(sigma^2 + n*tau2)
     return (
@@ -133,6 +150,17 @@ def varying_log_likelihood(y: NDArray, mu: float, log_tau2: float, a: float, log
 
     Computed in log space on a fixed fine grid, with the max factored out, so nothing
     overflows/underflows and a narrow peak can't be missed.
+
+    Args:
+     y: numpy array of observations (settlement rates or payment counts) for one creditor
+     mu: population mean of the creditor means
+     log_tau2: log of tau2, the population variance of the creditor means
+     a: mean of the normal prior on z = log(sigma_c)
+     log_b: log of b, the variance of the normal prior on z = log(sigma_c)
+
+    Returns:
+     A float, the log marginal likelihood of y under the varying component, or -inf if the
+     integrand is not finite anywhere on the grid
     """
     n = len(y)
     y_bar = np.mean(y)
@@ -149,13 +177,39 @@ def varying_log_likelihood(y: NDArray, mu: float, log_tau2: float, a: float, log
     h = grid[1] - grid[0]
     return shift + np.log(h * np.sum(_trapezoid_weights() * np.exp(log_f - shift)))
 
-def _fixed_log_density(y_bar: float, mu: float, log_tau2: float) -> NDArray:
-    """Log density of the common value of a fixed-rate creditor: y_bar ~ N(mu, tau2)."""
-    return stats.norm.logpdf(y_bar, loc=mu, scale=np.exp(0.5 * log_tau2))
+def _fixed_log_density(y_bar: float, mu: float, log_tau2: float) -> float:
+    """Log density of the common value of a fixed-rate creditor: y_bar ~ N(mu, tau2).
+
+    Args:
+     y_bar: the value the creditor always settles at (the mean of its identical observations)
+     mu: population mean of the creditor means
+     log_tau2: log of tau2, the population variance of the creditor means
+
+    Returns:
+     The normal log density of y_bar with mean mu and variance tau2
+    """
+    return float(stats.norm.logpdf(y_bar, loc=mu, scale=np.exp(0.5 * log_tau2)))
 
 
 def creditor_log_likelihood(y, mu, log_tau2, a, log_b, logit_pi, tol=FIXED_TOL) -> float:
-    """log-likelihood conditioned on a particular creditor"""
+    """Log marginal likelihood of a single creditor's observations under the two-component mixture.
+
+    A creditor with two or more observations is classified as fixed-rate or varying by
+    is_fixed_rate, and only the matching component contributes. A creditor with a single
+    observation could be either type, so the two components are mixed with weights pi and 1 - pi.
+
+    Args:
+     y: numpy array of observations for one creditor (must be non-empty)
+     mu: population mean of the creditor means
+     log_tau2: log of tau2, the population variance of the creditor means
+     a: mean of the normal prior on z = log(sigma_c)
+     log_b: log of b, the variance of the normal prior on z = log(sigma_c)
+     logit_pi: logit of pi, the prior probability that a creditor is fixed-rate
+     tol: tolerance passed to is_fixed_rate for deciding whether observations are identical
+
+    Returns:
+     A float, the log likelihood of y for this creditor
+    """
     log_pi = -np.logaddexp(0.0, -logit_pi)       # log(pi)
     log_1m_pi = -np.logaddexp(0.0, logit_pi)     # log(1 - pi)
     n = len(y)
@@ -175,22 +229,43 @@ def creditor_log_likelihood(y, mu, log_tau2, a, log_b, logit_pi, tol=FIXED_TOL) 
 # ---------------------------------------------------------------------------
 
 def get_log_likelihood(y_dict: dict, tol: float = FIXED_TOL):
-    """
-    y_dict needs to be of the form {'creditor_id' : y_c}, where y_c is an array of floats
-    theta = [mu, log(tau2), a, log(b), logit(pi)]; tau2 and b are optimized on the log scale
-    so they stay positive, and pi on the logit scale so it stays in (0, 1).
+    """Builds the objective function minimized to fit the hyperparameters.
 
-    Returns negative log-likelihood function for whole dataset.
+    The returned function takes theta = [mu, log(tau2), a, log(b), logit(pi)] and sums
+    creditor_log_likelihood over all creditors. tau2 and b are optimized on the log scale so they
+    stay positive, and pi on the logit scale so it stays in (0, 1).
+
+    Args:
+     y_dict: dictionary of the form {creditor_id: y_c}, where y_c is an array of floats
+     tol: tolerance passed to is_fixed_rate for deciding whether observations are identical
+
+    Returns:
+     A function of theta that returns the negative log likelihood of the whole dataset
     """
     def negative_ll(theta):
         mu, log_tau2, a, log_b, logit_pi = theta
         nll = 0.0
-        for creditor, y in y_dict.items():
-            nll -= creditor_log_likelihood(y, mu, log_tau2, a, log_b, logit_pi, tol)
+        for y in y_dict.values():
+            nll -=creditor_log_likelihood(y, mu, log_tau2, a, log_b, logit_pi, tol)
         return nll
     return negative_ll
 
 def get_hyperparameters(y_dict: dict, x0: NDArray, tol: float = FIXED_TOL) -> dict:
+    """Fits the population hyperparameters by maximizing the marginal likelihood (empirical Bayes).
+
+    Minimizes the negative log likelihood from get_log_likelihood with Nelder-Mead
+    (at most 3000 iterations / function evaluations).
+
+    Args:
+     y_dict: dictionary of the form {creditor_id: y_c}, where y_c is an array of floats
+     x0: initial guess for theta = [mu, log(tau2), a, log(b), logit(pi)]
+     tol: tolerance passed to is_fixed_rate for deciding whether observations are identical
+
+    Returns:
+     A dictionary with the fitted values on their natural scale: "mu", "tau2", "a", "b", "pi";
+     the counts "n_fixed" (creditors detected as fixed-rate) and "n_creditors"; and the optimizer
+     diagnostics "success" and "neg_log_likelihood"
+    """
     negative_ll = get_log_likelihood(y_dict, tol)
     # x0 = np.array([0.5, np.log(0.01), -3.0, np.log(0.5), np.log(0.2 / 0.8)])
     result = minimize(negative_ll, x0, method="Nelder-Mead",
@@ -209,9 +284,22 @@ def get_hyperparameters(y_dict: dict, x0: NDArray, tol: float = FIXED_TOL) -> di
 # ---------------------------------------------------------------------------
 
 def _varying_moments(y: NDArray, mu: float, tau2: float, a: float, b: float) -> NDArray:
-    """Posterior moments under the varying component:
-    [E mu_c, E mu_c^2, E sigma, E sigma^2, E sigma^4].
-    Given z, mu_c | y is normal (precision-weighted shrinkage); z has a 1-D posterior on the grid."""
+    """Posterior moments of mu_c and sigma_c under the varying component.
+
+    Given z = log(sigma_c), mu_c | y is normal (precision-weighted shrinkage); z has a 1-D
+    posterior computed on the integration grid. The moments are averaged over that posterior.
+    With no observations, the posterior is just the prior (z ~ N(a, b), mu_c ~ N(mu, tau2)).
+
+    Args:
+     y: numpy array of observations for one creditor; may be empty
+     mu: population mean of the creditor means
+     tau2: population variance of the creditor means
+     a: mean of the normal prior on z = log(sigma_c)
+     b: variance of the normal prior on z = log(sigma_c)
+
+    Returns:
+     A length-5 array [E mu_c, E mu_c^2, E sigma, E sigma^2, E sigma^4]
+    """
     n = len(y)
     grid = _z_grid(a, b)
     if n == 0:
@@ -235,7 +323,19 @@ def _varying_moments(y: NDArray, mu: float, tau2: float, a: float, b: float) -> 
 
 
 def _fixed_moments(y: NDArray, mu: float, tau2: float) -> NDArray:
-    """Posterior moments under the fixed-rate component (sigma = 0, so y_i = mu_c exactly)."""
+    """Posterior moments of mu_c and sigma_c under the fixed-rate component.
+
+    With sigma = 0 every observation equals mu_c exactly, so the posterior of mu_c is a point mass
+    at the observed value. With no observations, mu_c falls back to its prior N(mu, tau2).
+
+    Args:
+     y: numpy array of observations for one creditor; may be empty
+     mu: population mean of the creditor means
+     tau2: population variance of the creditor means
+
+    Returns:
+     A length-5 array [E mu_c, E mu_c^2, E sigma, E sigma^2, E sigma^4], where the last three are 0
+    """
     if len(y) == 0:
         return np.array([mu, tau2 + mu ** 2, 0.0, 0.0, 0.0])
     y_bar = np.mean(y)
@@ -243,10 +343,22 @@ def _fixed_moments(y: NDArray, mu: float, tau2: float) -> NDArray:
 
 
 def creditor_posterior(y: NDArray, hyper: dict, tol: float = FIXED_TOL) -> dict:
-    """Posterior of a creditor's mean mu_c and std dev sigma_c given its rates y and the
-    fitted hyperparameters (the dict from get_hyperparameters).  y may be empty (new creditor).
+    """Posterior of a creditor's mean mu_c and std dev sigma_c given its observations.
 
-    Returns p_fixed (P(sigma_c = 0)), mu_mean, mu_var, sigma_mean, sigma2_mean, sigma2_var.
+    The posterior is a mixture of the fixed-rate and varying components. With two or more
+    observations the creditor is classified as fixed-rate or not by is_fixed_rate; with one
+    observation the probability of being fixed-rate is computed from the two likelihoods; with
+    none (a new creditor) it is the prior pi.
+
+    Args:
+     y: array-like of observations for the creditor; may be empty
+     hyper: fitted hyperparameters, the dict returned by get_hyperparameters
+     tol: tolerance passed to is_fixed_rate for deciding whether observations are identical
+
+    Returns:
+     A dictionary with "p_fixed" (P(sigma_c = 0)), "mu_mean" and "mu_var" (posterior mean and
+     variance of mu_c), "sigma_mean" (posterior mean of sigma_c), and "sigma2_mean" and
+     "sigma2_var" (posterior mean and variance of sigma_c^2)
     """
     y = np.asarray(y, dtype=float)
     mu, tau2, a, b, pi = hyper["mu"], hyper["tau2"], hyper["a"], hyper["b"], hyper["pi"]
@@ -282,7 +394,14 @@ def creditor_posterior(y: NDArray, hyper: dict, tol: float = FIXED_TOL) -> dict:
 # ---------------------------------------------------------------------------
 
 def round_num_pays(x: float) -> int:
-    """Rounds a posterior mean number of payments to the nearest integer (halves round up), never below 1."""
+    """Rounds a posterior mean number of payments to the nearest integer (halves round up), never below 1.
+
+    Args:
+     x: posterior mean number of payments
+
+    Returns:
+     An integer, x rounded to the nearest whole number and at least 1
+    """
     return max(1, int(np.floor(x + 0.5)))
 
 def write_fitted_terms(hyper_sr: dict, hyper_pays: dict, y_settlement_rates: dict, y_num_pays: dict,
@@ -294,8 +413,16 @@ def write_fitted_terms(hyper_sr: dict, hyper_pays: dict, y_settlement_rates: dic
     listed in creditors.csv that have no settlements get the global values (n_settlements = 0).
     The settlement rate is left unrounded; the number of payments is rounded to an integer >= 1.
 
+    Args:
+     hyper_sr: fitted hyperparameters for settlement rate (from get_hyperparameters)
+     hyper_pays: fitted hyperparameters for number of payments (from get_hyperparameters)
+     y_settlement_rates: dictionary of {creditor_id: array of settlement rates}
+     y_num_pays: dictionary of {creditor_id: array of payment counts}
+     path: where to write the JSON file; defaults to output_path
+
     Returns:
-     The dictionary that was written.
+     The dictionary that was written, with "global" ({settlement_rate, num_pays}) and "creditors"
+     ({creditor_id: {settlement_rate, num_pays, n_settlements}}) entries
     """
     creditor_ids = {int(c) for c in pd.read_csv(creditors_path, usecols=["creditor_id"])["creditor_id"]}
     creditor_ids |= {int(c) for c in y_settlement_rates} | {int(c) for c in y_num_pays}
