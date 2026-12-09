@@ -1,12 +1,20 @@
-from math import floor, ceil
-from dataclasses import dataclass
-import time
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+"""Constraint-programming model that schedules a client's debt settlements.
 
-import numpy as np
+Given a client's monthly deposit and enrolled debts, builds an OR-Tools CP-SAT model that picks a
+start month for each debt's settlement. Every debt is settled exactly once, in equal monthly
+payments, with the settlement fee spread over the first (at most) 12 payments. The escrow balance
+must never go negative in any month. The solve has two stages: first minimize the month the client
+graduates (the last payment), then, holding that month fixed, minimize the sum of start months so
+settlements happen as early as possible. Solves are tried over an expanding time horizon, which
+keeps the number of variables, and so the solve time, small when a short schedule is feasible.
+
+All money inside the model is in integer cents (see SCALE); schedules are returned in dollars.
+"""
+from math import ceil
+
 from ortools.sat.python import cp_model
 
-from schemas import Client, Debt, DebtSchedule, ClientSchedule
+from schemas import Client, DebtSchedule, ClientSchedule
 
 SCALE = 100  # dollars -> cents conversion factor
 FEE_RATE = 0.25 # fee is 25%
@@ -20,6 +28,33 @@ def run_optimization(
         relative_gap: float = 0.01,
         absolute_gap: float = 1.0
 ) -> ClientSchedule :
+    """Builds an optimized settlement schedule for a client.
+
+    Solves the model over horizons of initial_T, initial_T + step, ... up to max_T months,
+    stopping at the first horizon that is feasible. At each horizon, stage 1 minimizes the
+    graduation month and stage 2 minimizes the sum of settlement start months with the graduation
+    month held fixed. Each settlement payment is the settlement amount divided by num_pays, and
+    the fee is FEE_RATE of the balance spread over min(num_pays, 12) payments, both rounded up to
+    the cent. Monthly deposits are assumed to equal client.monthly_deposit in every month starting
+    at month 0.
+
+    Args:
+        client: The client to schedule, with their monthly deposit and enrolled debts.
+        initial_T: Number of months in the first horizon tried.
+        step: Number of months added to the horizon after each infeasible solve.
+        max_T: Largest horizon, in months, that will be tried.
+        time_limit_seconds: Intended solver time limit. Currently not applied to the solver.
+        relative_gap: Intended relative optimality gap. Currently not applied to the solver.
+        absolute_gap: Intended absolute optimality gap. Currently not applied to the solver.
+
+    Returns:
+        A ClientSchedule with, for each debt, the payments and fees by month index (months offset
+        from enrollment, amounts in dollars and cents).
+
+    Raises:
+        ValueError: If the solver fails without proving infeasibility, or if no horizon up to
+            max_T admits a feasible schedule.
+    """
     # some useful constant to define now
     num_debts = len(client.debts)
     result_status = 'UNKNOWN'
@@ -27,7 +62,7 @@ def run_optimization(
     debts_dict = {i: d for (i, d) in enumerate(debts)}
     debt_ids = list(debts_dict.keys())
     horizons = list(range(initial_T, max_T + 1, step))
-    # for net schduled transactions: for POC we'll simply copy scheduled transactions
+    # for net scheduled transactions: for POC we'll simply copy scheduled transactions
     scheduled_transactions = max_T * [round(SCALE * client.monthly_deposit)]
 
     for horizon_end in horizons:

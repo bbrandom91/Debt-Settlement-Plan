@@ -28,7 +28,18 @@ DEBT_MONTHLY_FILE = "debt_monthly.parquet"
 def schedules_to_frames(
     client_schedules: Sequence[ClientSchedule],
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Flatten client schedules into (clients, debt_schedules, debt_monthly) frames."""
+    """Flattens client schedules into three tables.
+
+    Produces one row per client, one row per scheduled debt, and one row per debt per month that
+    has a payment or a fee. Months are integer offsets from enrollment.
+
+    Args:
+        client_schedules: The schedules to flatten, as returned by run_optimization.
+
+    Returns:
+        A tuple (clients, debt_schedules, debt_monthly) of DataFrames, with the columns written to
+        the corresponding parquet files. An empty input gives empty frames with the same columns.
+    """
     client_rows = []
     debt_rows = []
     monthly_rows = []
@@ -97,7 +108,16 @@ def schedules_to_frames(
 
 
 def save_client_schedules(client_schedules: Sequence[ClientSchedule], out_dir: Path) -> None:
-    """Write the schedules to ``out_dir`` as parquet, overwriting existing files."""
+    """Writes the schedules to disk as three parquet files, overwriting any existing ones.
+
+    Args:
+        client_schedules: The schedules to save, as returned by run_optimization.
+        out_dir: Directory to write clients.parquet, debt_schedules.parquet and
+            debt_monthly.parquet to. Created, with any missing parents, if it does not exist.
+
+    Returns:
+        None. The files are written as a side effect.
+    """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 

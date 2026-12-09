@@ -1,10 +1,13 @@
-from collections import Counter
+"""Immutable data classes describing the inputs and outputs of the settlement schedule optimizer.
+
+Debt and Client describe what is enrolled. DebtSchedule and ClientSchedule describe the projected
+payments and fees the optimizer produces for a single debt and for a whole client, respectively.
+Months are always expressed as integer offsets from the client's enrollment date.
+"""
 from dataclasses import dataclass
 from dataclasses import field
 from datetime import date
-from enum import Enum
-from enum import StrEnum
-from typing import Dict, List, Optional, Tuple, Mapping
+from typing import Tuple, Mapping
 
 @dataclass(frozen=True)
 class Debt:
@@ -33,7 +36,7 @@ class Client:
     Attributes:
         client_id: Unique identifier for a client.
         client_name: Human readable, real world name for the client.
-        enrollment_date: date the client enrolled
+        enrollment_date: Date the client enrolled.
         total_balance: Total enrolled balance for the client. Computed by summing over enrolled debts.
         monthly_deposit: How much the client deposits into escrow each month.
         debts: Enrolled debts for the client.
@@ -44,10 +47,14 @@ class Client:
     enrollment_date: date
     total_balance: float = field(init=False)
     monthly_deposit: float
-    debts: Tuple[Debt]
+    debts: Tuple[Debt, ...]
 
     def __post_init__(self) -> None:
-        total_balance = sum([debt.balance for debt in self.debts])
+        """Computes total_balance by summing the balances of the enrolled debts.
+
+        The class is frozen, so the derived field is set with object.__setattr__.
+        """
+        total_balance =sum([debt.balance for debt in self.debts])
         object.__setattr__(self, "total_balance", total_balance)
 
 @dataclass(frozen=True)
@@ -55,11 +62,10 @@ class DebtSchedule:
     """A projected settlement for a single debt.
 
     Attributes:
-        debt: the debt being settled
-        payments: dict like {month_index: payment}, where month_index is number of months offset from enrollment,
-            and payment is the actual amount in dollars and cents.
-        fees: same structure as payments, but for fees
-        start_month: month index of when the settlement starts
+        debt: The debt being settled.
+        payments: Dict like {month_index: payment}, where month_index is the number of months offset
+            from enrollment, and payment is the actual amount in dollars and cents.
+        fees: Same structure as payments, but for fees.
     """
     debt: Debt
     payments: Mapping[int, float]
@@ -67,6 +73,7 @@ class DebtSchedule:
 
     @property
     def start_month_index(self) -> int:
+        """Month index of the earliest payment, i.e. when the settlement starts."""
         # min(dict) returns min(dict.keys)
         return min(self.payments)
 
@@ -75,19 +82,23 @@ class ClientSchedule:
     """All scheduled debts for a client.
 
     Attributes:
-        client: Client object for the client whose schedule we are building
-        debt_schedules: collection of schedules for each debt in client's debt portfolio
-        monthly_payments: Per month index, total amount paid out in settlement payments
-        monthly_fees: Per month index, total amount paid out in fees
+        client: Client object for the client whose schedule we are building.
+        debt_schedules: Collection of schedules for each debt in the client's debt portfolio.
+        monthly_payments: Per month index, total amount paid out in settlement payments.
+        monthly_fees: Per month index, total amount paid out in fees.
     """
 
     client: Client
     debt_schedules: Tuple[DebtSchedule, ...]
-    # this doesn't double on memory per debt, just creates pointers
+    # derived in __post_init__ by summing over debt_schedules; not constructor arguments
     monthly_payments: Mapping[int, float] = field(init=False)
     monthly_fees: Mapping[int, float] = field(init=False)
 
     def __post_init__(self):
+        """Computes monthly_payments and monthly_fees by summing across the debt schedules.
+
+        The class is frozen, so the derived fields are set with object.__setattr__.
+        """
         # build monthly_payments and monthly_fees
         monthly_payments = {}
         monthly_fees = {}
